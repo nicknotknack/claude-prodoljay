@@ -25,7 +25,7 @@ claude plugin install prodoljay@prodoljay
 | Other terminals on macOS (opens Terminal.app) | — | — | ✓ |
 | Windows | — | — | ✓ |
 
-**Check that it works:** send `say ok /prodoljay +1m`. You should see `🟣 prodoljay …` right away, and the prompt arrives a minute later. If macOS asks to let your terminal control Ghostty or Terminal, click **Allow**.
+**Check that it works:** send `say ok /prodoljay +20s`. You should see `🟣 prodoljay …` right away, and the prompt arrives 20 seconds later. If macOS asks to let your terminal control Ghostty or Terminal, click **Allow**.
 
 If the message goes to the model instead, restart Claude Code and check that `/hooks` lists a `UserPromptSubmit` hook from prodoljay.
 
@@ -72,6 +72,8 @@ update dependencies /prodoljay +2h -w --dir ~/code/api
 ### Same tab
 
 The prompt uses the session's current permission mode and effort. Ghostty isn't brought to the front.
+
+The confirmation appears under Claude Code's yellow `UserPromptSubmit operation blocked by hook` line. That line is expected: it means the message was kept away from the model. The confirmation doesn't count down; `/prodoljay-list` shows the time left.
 
 - Keep the tab and Claude Code open.
 - Don't leave a dialog open there: Enter may answer it.
