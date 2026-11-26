@@ -26,7 +26,6 @@ const JOBS = path.join(HOME, 'jobs');
 const POLL_MS = 15_000;
 const IS_WIN = process.platform === 'win32';
 const IS_MAC = process.platform === 'darwin';
-const ACTIVE = new Set(['pending', 'running']);
 
 // ---------- helpers ----------
 
@@ -427,8 +426,8 @@ function cmdHook() {
 }
 
 function cmdList(showAll) {
-  const dayAgo = Date.now() - 24 * 3600_000;
-  const jobs = allJobs().filter((j) => showAll || ACTIVE.has(j.status) || Date.parse(j.runAt) > dayAgo);
+  // By default only prompts that are still waiting to run; --all adds the history.
+  const jobs = allJobs().filter((j) => showAll || j.status === 'pending');
   if (!jobs.length) return console.log('No scheduled prompts.');
   for (const j of jobs) {
     const runAt = new Date(j.runAt);

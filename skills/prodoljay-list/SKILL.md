@@ -9,4 +9,4 @@ Run `node "${CLAUDE_PLUGIN_ROOT}/bin/prodoljay.mjs" list $ARGUMENTS` and show th
 
 Statuses: `pending`, `sent` (typed into the original tab), `running` (claude started in a new tab or window), `finished`, `cancelled`, `failed` (include the error), `lost` (the waiting process is gone: tab closed, restart or logout; offer to reschedule).
 
-Without `--all`, jobs that ended more than a day ago are hidden.
+Without `--all`, only prompts still waiting to run are shown (`pending`, or `lost` if their waiting process is gone). `--all` adds the history.

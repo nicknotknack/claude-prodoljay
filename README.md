@@ -47,7 +47,7 @@ Put the command **after** your prompt.
 | `<prompt> /prodoljay <time>` | The prompt is sent to this tab |
 | `<prompt> /prodoljay <time> -t` | A new session starts in a new **t**ab |
 | `<prompt> /prodoljay <time> -w` | A new session starts in a new **w**indow |
-| `/prodoljay-list` | Shows scheduled prompts |
+| `/prodoljay-list` | Shows prompts still waiting to run (`--all`: history too) |
 | `/prodoljay-cancel <id \| all>` | Cancels scheduled prompts |
 
 **Time:** `00:15`, `12:15 AM`, `7pm`, `2026-10-22 09:00`, `+2h`, `+1h30m`, `+20s`. A clock time that has already passed today means tomorrow.
