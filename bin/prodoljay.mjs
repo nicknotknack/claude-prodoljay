@@ -511,8 +511,8 @@ function drawCountdown(job, prompt, left) {
   const block = [
     bold('🟣 prodoljay'),
     [''],
-    [`Runs at ${fmtWhen(new Date(job.runAt))}`],
-    bold(`Starts in ${timer}`),
+    dim(`Runs at ${fmtWhen(new Date(job.runAt))}`),
+    dim(`Starts in ${timer}`),
     [''],
     ...wrapText(prompt, Math.max(20, Math.min(cols - 8, 72)), Math.max(1, Math.min(6, rows - 10))).map(bold),
     [''],
