@@ -1,7 +1,7 @@
 {
   "name": "prodoljay",
   "displayName": "Prodoljay",
-  "version": "0.5.1",
+  "version": "0.6.0",
   "description": "Send a prompt to Claude Code later: into the same Ghostty tab, or a new tab or window. List and cancel scheduled prompts.",
   "author": {
     "name": "nicknotknack"

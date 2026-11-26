@@ -19,13 +19,13 @@ claude plugin install prodoljay@prodoljay
 
 **You need:** Claude Code, Node.js 18+, and `claude` on your PATH. No other dependencies.
 
-| Where | Same tab | `--new-tab` | `--new-window` |
+| Where | Same tab | New tab `-t` | New window `-w` |
 |---|:---:|:---:|:---:|
 | [Ghostty](https://ghostty.org) on macOS | ✓ | ✓ | ✓ |
 | Other terminals on macOS (opens Terminal.app) | — | — | ✓ |
 | Windows | — | — | ✓ |
 
-**Check that it works:** send `say ok /prodoljay +1m`. You should see `✓ prodoljay …` right away, and the prompt arrives a minute later. If macOS asks to let your terminal control Ghostty or Terminal, click **Allow**.
+**Check that it works:** send `say ok /prodoljay +1m`. You should see `🟣 prodoljay …` right away, and the prompt arrives a minute later. If macOS asks to let your terminal control Ghostty or Terminal, click **Allow**.
 
 If the message goes to the model instead, restart Claude Code and check that `/hooks` lists a `UserPromptSubmit` hook from prodoljay.
 
@@ -45,14 +45,14 @@ Put the command **after** your prompt.
 | Command | What happens at the set time |
 |---|---|
 | `<prompt> /prodoljay <time>` | The prompt is sent to this tab |
-| `<prompt> /prodoljay <time> --new-tab` | A new session starts in a new tab |
-| `<prompt> /prodoljay <time> --new-window` | A new session starts in a new window |
+| `<prompt> /prodoljay <time> -t` | A new session starts in a new **t**ab |
+| `<prompt> /prodoljay <time> -w` | A new session starts in a new **w**indow |
 | `/prodoljay-list` | Shows scheduled prompts |
 | `/prodoljay-cancel <id \| all>` | Cancels scheduled prompts |
 
-**Time:** `00:15`, `12:15 AM`, `7pm`, `2026-10-22 09:00`, `+2h`, `+1h30m`. A clock time that has already passed today means tomorrow.
+**Time:** `00:15`, `12:15 AM`, `7pm`, `2026-10-22 09:00`, `+2h`, `+1h30m`, `+20s`. A clock time that has already passed today means tomorrow.
 
-**Options for `--new-tab` and `--new-window`:**
+**Options for `-t` and `-w`:**
 
 | Option | Effect |
 |---|---|
@@ -65,8 +65,8 @@ Put the command **after** your prompt.
 
 ```
 continue /prodoljay 17:00
-build the frontend from SPEC.md /prodoljay 00:15 --new-tab --effort xhigh
-update dependencies /prodoljay +2h --new-window --dir ~/code/api
+build the frontend from SPEC.md /prodoljay 00:15 -t --effort xhigh
+update dependencies /prodoljay +2h -w --dir ~/code/api
 ```
 
 ### Same tab

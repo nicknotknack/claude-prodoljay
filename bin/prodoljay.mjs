@@ -8,7 +8,7 @@
 //   run <id>    internal: waits inside a new tab or window, then runs claude there
 //
 // By default the prompt is typed into the same Ghostty terminal it was scheduled from (macOS).
-// --new-tab (Ghostty) and --new-window open the terminal right away, so nothing takes focus later,
+// -t (new tab, Ghostty) and -w (new window) open the terminal right away, so nothing takes focus later,
 // and start a new claude session in it at the scheduled time.
 // Jobs live in ~/.claude/prodoljay/jobs/<id>/ (job.json, prompt.md, waiter.log).
 // No dependencies; Node 18+.
@@ -86,14 +86,14 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // ---------- time ----------
 
-// Accepts: 00:15, 9:30, 9.30, 12:15 AM, 7pm, 2026-10-22 09:00, +2h, +90m, +1h30m.
+// Accepts: 00:15, 9:30, 9.30, 12:15 AM, 7pm, 2026-10-22 09:00, +2h, +90m, +1h30m, +20s, +20sec.
 // A clock time already past today means tomorrow.
 function parseTime(input, now = new Date()) {
   const s = String(input).trim().toLowerCase().replace(/\s+/g, ' ');
 
-  const rel = s.match(/^\+ ?(?:(\d+) ?h)? ?(?:(\d+) ?m(?:in)?)?$/);
-  if (rel && (rel[1] || rel[2])) {
-    return new Date(now.getTime() + ((+rel[1] || 0) * 60 + (+rel[2] || 0)) * 60_000);
+  const rel = s.match(/^\+ ?(?:(\d+) ?h)? ?(?:(\d+) ?m(?:in)?)? ?(?:(\d+) ?s(?:ec)?)?$/);
+  if (rel && (rel[1] || rel[2] || rel[3])) {
+    return new Date(now.getTime() + (((+rel[1] || 0) * 60 + (+rel[2] || 0)) * 60 + (+rel[3] || 0)) * 1000);
   }
 
   let date = null;
@@ -129,6 +129,7 @@ function fmtWhen(d) {
 
 function fmtIn(ms) {
   if (ms <= 0) return 'now';
+  if (ms < 60_000) return `${Math.ceil(ms / 1000)}s`;
   const totalMin = Math.round(ms / 60_000);
   const d = Math.floor(totalMin / 1440);
   const h = Math.floor(totalMin / 60) % 24;
@@ -192,7 +193,7 @@ const ps = (pid, field) => spawnSync('ps', ['-o', `${field}=`, '-p', String(pid)
 // The hook has no terminal of its own: the nearest ancestor that has one is claude.
 function findClaudeTerminal() {
   if (!IS_MAC || process.env.TERM_PROGRAM !== 'ghostty') {
-    throw new Error('sending to the same tab works only in Ghostty on macOS; add --new-window');
+    throw new Error('sending to the same tab works only in Ghostty on macOS; add -w');
   }
   let pid = process.ppid;
   while (pid > 1 && ps(pid, 'tty').startsWith('?')) pid = Number(ps(pid, 'ppid'));
@@ -329,7 +330,7 @@ function startHelper(job) {
   if (job.target === 'same') updateJob(job.id, { waiterPid: helper.pid });
 }
 
-const USAGE = 'usage: <prompt> /prodoljay <time> [--new-tab | --new-window] [--dir path] [--effort level] [--safe]';
+const USAGE = 'usage: <prompt> /prodoljay <time> [-t | -w] [--dir path] [--effort level] [--safe]';
 const COMMAND = /(?:^|\s)\/(?:prodoljay:)?prodoljay(?=\s|$)/g;
 
 // Splits "<prompt> /prodoljay <time> [flags]". Returns null for any other message.
@@ -339,7 +340,7 @@ function splitCommand(text) {
   const prompt = text.slice(0, match.index).trim();
   const tail = text.slice(match.index + match[0].length).trim();
   // A mere mention of the command inside a longer message is left alone.
-  if (prompt && (tail.includes('\n') || !/^(\+|\d|--|$)/.test(tail))) return null;
+  if (prompt && (tail.includes('\n') || !/^(\+|\d|-|$)/.test(tail))) return null;
   return { prompt, tail };
 }
 
@@ -349,9 +350,9 @@ function parseTail(tail) {
   const tokens = (tail.match(/"[^"]*"|\S+/g) || []).map((t) => t.replace(/^"(.*)"$/, '$1'));
   for (let i = 0; i < tokens.length; i++) {
     const t = tokens[i];
-    if (t === '--new-tab' || t === '--new-window' || t === '--safe') flags[t] = true;
+    if (t === '-t' || t === '-w' || t === '--safe') flags[t] = true;
     else if ((t === '--dir' || t === '--effort') && tokens[i + 1]) flags[t] = tokens[++i];
-    else if (t.startsWith('--')) throw new Error(`unknown or incomplete option ${t}`);
+    else if (t.startsWith('-')) throw new Error(`unknown or incomplete option ${t}`);
     else time.push(t);
   }
   return { time: time.join(' '), flags };
@@ -362,16 +363,16 @@ function schedule({ prompt, tail }, sessionCwd, message) {
   const { time, flags } = parseTail(tail);
   const runAt = parseTime(time);
 
-  if (flags['--new-tab'] && flags['--new-window']) throw new Error('use either --new-tab or --new-window');
-  const target = flags['--new-tab'] ? 'tab' : flags['--new-window'] ? 'window' : 'same';
+  if (flags['-t'] && flags['-w']) throw new Error('use either -t or -w');
+  const target = flags['-t'] ? 'tab' : flags['-w'] ? 'window' : 'same';
   const ghostty = process.env.TERM_PROGRAM === 'ghostty';
   let fields;
   if (target === 'same') {
     const extra = ['--dir', '--effort', '--safe'].find((f) => flags[f]);
-    if (extra) throw new Error(`${extra} needs --new-tab or --new-window`);
+    if (extra) throw new Error(`${extra} needs -t or -w`);
     fields = { cwd: sessionCwd, ...findClaudeTerminal() };
   } else {
-    if (target === 'tab' && !(IS_MAC && ghostty)) throw new Error('--new-tab works only in Ghostty on macOS');
+    if (target === 'tab' && !(IS_MAC && ghostty)) throw new Error('-t works only in Ghostty on macOS');
     const cwd = path.resolve(sessionCwd, (flags['--dir'] || '.').replace(/^~(?=\/|$)/, os.homedir()));
     if (!fs.statSync(cwd, { throwIfNoEntry: false })?.isDirectory()) throw new Error(`no such directory: ${cwd}`);
     // The originating terminal is only needed to clear the input, so a new session works without it.
@@ -395,10 +396,14 @@ function schedule({ prompt, tail }, sessionCwd, message) {
   }
   startHelper(job);
   const where = { same: 'this tab', tab: 'a new tab (already open, keep it)', window: 'a new window (already open, keep it)' }[target];
+  // Claude Code prints its own yellow "blocked by hook" line above this; our colors replace yellow
+  // below it, so the confirmation looks like the waiting screen instead of an error.
+  const color = (code, text) => `\x1b[${code}m${text}\x1b[0m`;
   return [
-    `✓ prodoljay ${job.id}: ${fmtWhen(runAt)} (in ${fmtIn(runAt - Date.now())}) → ${where}`,
-    `prompt: ${job.preview}${prompt.length > 80 ? '…' : ''}`,
-    `cancel: /prodoljay-cancel ${job.id}`,
+    color('1;38;5;141', `🟣 prodoljay → ${where}`),
+    color('38;5;246', `Runs at ${fmtWhen(runAt)} (in ${fmtIn(runAt - Date.now())})`),
+    color('1', `${job.preview}${prompt.length > 80 ? '…' : ''}`),
+    color('38;5;246', `To cancel: /prodoljay-cancel ${job.id}`),
   ].join('\n');
 }
 
