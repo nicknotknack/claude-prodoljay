@@ -93,6 +93,7 @@ These shortcuts are Claude Code's defaults. If you remapped them, sending to the
 It opens as soon as you schedule, so nothing has to open at the run time. In Ghostty you are returned to the tab you were in. The new one shows a countdown and the prompt, then starts `claude`.
 
 - Keep it open: closing it drops the prompt.
+- In Ghostty, `/prodoljay-cancel` closes it. Cancelling a same-tab prompt never closes anything.
 - While waiting, the tab is titled `🟣 <run time> <first 16 words of the prompt>`. Once claude starts, the title is left to claude or to tab-title plugins such as ghostty-tab-status.
 
 ## Troubleshooting

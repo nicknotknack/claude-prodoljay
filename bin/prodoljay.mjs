@@ -549,7 +549,16 @@ async function cmdRun(id) {
   const due = await waitForRunTime(id, 1000, (j, left) => drawCountdown(j, prompt, left));
   process.off('SIGINT', interrupt);
   process.stdout.write(`${CLEAR_SCREEN}${SHOW_CURSOR}`);
-  if (!due) return console.log(`prodoljay: job ${id} is ${loadJob(id).status}, nothing will run.`);
+  if (!due) {
+    console.log(`prodoljay: job ${id} is ${loadJob(id).status}, nothing will run.`);
+    // Only `run` gets here, so this closes a tab or window prodoljay opened itself, never the tab a same-tab job types into.
+    if (job.ghostty) {
+      try {
+        osascript(['tell application "Ghostty" to close (first terminal whose tty is (item 1 of argv))'], `/dev/${ps(process.pid, 'tty')}`);
+      } catch {}
+    }
+    return;
+  }
   const args = [...job.claude.args];
   if (job.bypassPermissions) args.push('--permission-mode', 'bypassPermissions');
   if (job.effort) args.push('--effort', job.effort);
