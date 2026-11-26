@@ -9,4 +9,4 @@ Target: $ARGUMENTS
 
 1. If no target is given, run `node "${CLAUDE_PLUGIN_ROOT}/bin/prodoljay.mjs" list`, show the pending jobs and ask which one to cancel.
 2. Otherwise run `node "${CLAUDE_PLUGIN_ROOT}/bin/prodoljay.mjs" cancel <target>`. An id prefix is enough.
-3. Report what was cancelled in the user's language. A job that has already started cannot be cancelled; the user can close its terminal window instead.
+3. Report what was cancelled in the user's language. A prompt that was already sent cannot be cancelled; the user can interrupt it in its terminal.

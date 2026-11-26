@@ -1,89 +1,120 @@
 # prodoljay
 
-Schedule a Claude Code prompt to run later. At the scheduled time, prodoljay opens a new terminal window and starts `claude` with your prompt. The computer stays awake until then.
+Send a prompt to Claude Code later. Write your prompt, add `/prodoljay <time>` at the end, and at that time it arrives in the same tab, continuing the same session.
 
 ```
-/prodoljay 00:15 build the frontend from SPEC.md
+continue /prodoljay 17:00
 ```
+
+Scheduling doesn't call the model or use tokens: a local hook handles the message.
 
 ## Install
+
+Run these two commands, then restart Claude Code:
 
 ```bash
 claude plugin marketplace add nicknotknack/claude-prodoljay
 claude plugin install prodoljay@prodoljay
 ```
 
-Requirements: Claude Code on macOS or Windows, Node.js 18+, and `claude` on your PATH.
+**You need:** Claude Code, Node.js 18+, and `claude` on your PATH. No other dependencies.
+
+| Where | Same tab | `--new-tab` | `--new-window` |
+|---|:---:|:---:|:---:|
+| [Ghostty](https://ghostty.org) on macOS | ✓ | ✓ | ✓ |
+| Other terminals on macOS (opens Terminal.app) | — | — | ✓ |
+| Windows | — | — | ✓ |
+
+**Check that it works:** send `say ok /prodoljay +1m`. You should see `✓ prodoljay …` right away, and the prompt arrives a minute later. If macOS asks to let your terminal control Ghostty or Terminal, click **Allow**.
+
+If the message goes to the model instead, restart Claude Code and check that `/hooks` lists a `UserPromptSubmit` hook from prodoljay.
+
+**Update:**
+
+```bash
+claude plugin marketplace update prodoljay
+claude plugin update prodoljay@prodoljay
+```
+
+**Uninstall:** `claude plugin uninstall prodoljay@prodoljay`
 
 ## Usage
 
-| Command | Description |
+Put the command **after** your prompt.
+
+| Command | What happens at the set time |
 |---|---|
-| `/prodoljay <time> <prompt>` | Schedule a prompt |
-| `/prodoljay <time> <file>` | Schedule a prompt read from a file |
-| `/prodoljay-list` | List scheduled prompts |
-| `/prodoljay-cancel <id \| all>` | Cancel scheduled prompts |
-| `/prodoljay test` | Run a test prompt in one minute |
+| `<prompt> /prodoljay <time>` | The prompt is sent to this tab |
+| `<prompt> /prodoljay <time> --new-tab` | A new session starts in a new tab |
+| `<prompt> /prodoljay <time> --new-window` | A new session starts in a new window |
+| `/prodoljay-list` | Shows scheduled prompts |
+| `/prodoljay-cancel <id \| all>` | Cancels scheduled prompts |
 
-**Time formats:** `00:15`, `12:15 AM`, `7pm`, `2026-10-22 09:00`, `+2h`, `+1h30m`. If a clock time has already passed today, the prompt runs tomorrow.
+**Time:** `00:15`, `12:15 AM`, `7pm`, `2026-10-22 09:00`, `+2h`, `+1h30m`. A clock time that has already passed today means tomorrow.
 
-**Options:**
-- `--effort <level>` — effort level for the scheduled session.
-- `--dir <path>` — working directory. Defaults to the current project.
-- `--safe` — keep permission prompts on. Without this flag, the session runs in `bypassPermissions` mode.
+**Options for `--new-tab` and `--new-window`:**
 
-The first time you schedule a prompt on a computer, prodoljay also runs a test prompt one minute later to confirm that scheduling works.
+| Option | Effect |
+|---|---|
+| `--dir <path>` | Working directory. Default: the current one |
+| `--effort <level>` | Effort level of the new session |
+| `--safe` | Keeps permission prompts on |
 
-## Examples
-
-Let it build overnight:
-
-```
-/prodoljay 00:15 build the frontend from SPEC.md and fix failing tests --effort xhigh
-```
-
-Start the morning with a prepared prompt:
+> [!WARNING]
+> Without `--safe`, a new session runs in `bypassPermissions` mode: it acts without asking for approval.
 
 ```
-/prodoljay 9:00 AM ./prompts/morning-review.md
+continue /prodoljay 17:00
+build the frontend from SPEC.md /prodoljay 00:15 --new-tab --effort xhigh
+update dependencies /prodoljay +2h --new-window --dir ~/code/api
 ```
 
-Do something in another project in two hours:
+### Same tab
 
-```
-/prodoljay +2h update dependencies and summarize what changed --dir ~/code/api
-```
+The prompt uses the session's current permission mode and effort. Ghostty isn't brought to the front.
 
-Changed your mind? `/prodoljay-list` shows what's planned, `/prodoljay-cancel <id>` removes it.
+- Keep the tab and Claude Code open.
+- Don't leave a dialog open there: Enter may answer it.
+- After scheduling, wait for the input to clear before typing. Claude Code puts the blocked command back, and prodoljay removes it with `Ctrl+U`.
+- An unsent draft is set aside with `Ctrl+S` (prompt stash) and returns after the prompt is sent. If the prompt starts with `/`, press `Ctrl+S` to get the draft back.
+
+Rare cases where a draft is affected:
+
+- Typing at the exact moment of sending can mix your keys into the prompt.
+- If you stashed a draft yourself and left the input empty, it is sent together with the prompt.
+- If you have a stashed draft and another one in the input, the second replaces the first.
+
+These shortcuts are Claude Code's defaults. If you remapped them, sending to the same tab may not work as described.
+
+### New tab or window
+
+It opens as soon as you schedule, so nothing has to open at the run time. In Ghostty you are returned to the tab you were in. The new one shows a countdown and the prompt, then starts `claude`.
+
+- Keep it open: closing it drops the prompt.
+- In Ghostty, the tab is named `🟣 <run time> <first 16 words of the prompt>`, and the session gets the same name.
 
 ## Troubleshooting
 
-**Nothing opened.** Check `/prodoljay-list`. `lost` means the computer restarted, so schedule it again. `failed` shows the reason.
-
-**macOS asked about Terminal.** Click Allow. If you already clicked Don't Allow, turn it back on in System Settings → Privacy & Security → Automation.
-
-**The computer fell asleep.** Keep it plugged in with the lid open.
-
-**Need more detail?** Each job has a log at `~/.claude/prodoljay/jobs/<id>/waiter.log`.
+| Problem | What to do |
+|---|---|
+| Nothing happened | Run `/prodoljay-list`. `failed` shows the reason; `lost` means the waiting process is gone (closed tab, restart, logout), so schedule again |
+| macOS blocks control of the terminal | System Settings → Privacy & Security → Automation |
+| The computer fell asleep | Keep it plugged in with the lid open |
+| You need logs for a same-tab prompt | `~/.claude/prodoljay/jobs/<id>/waiter.log` |
 
 ## What it runs
 
-All logic is in [`bin/prodoljay.mjs`](bin/prodoljay.mjs), a single Node.js file with no dependencies. It makes no network requests and sends no data anywhere.
+All logic is in [`bin/prodoljay.mjs`](bin/prodoljay.mjs), a single Node.js file with no dependencies. It makes no network requests.
 
-- **Scheduling** starts a background Node.js process that waits until the run time.
-- **Keeping the computer awake** uses `caffeinate` on macOS and `SetThreadExecutionState` through PowerShell on Windows.
-- **Opening the terminal** uses `osascript` to open Terminal.app on macOS and `cmd /c start` on Windows.
-- **Running the prompt** starts the `claude` CLI in the chosen directory. By default the session runs with `--permission-mode bypassPermissions`, so it can work unattended without asking for approval. Use `--safe` to keep permission prompts.
-- **Storage** is limited to job files and logs in `~/.claude/prodoljay/`.
-
-## Notes
-
-- The computer must stay on and logged in. On a laptop, keep the lid open and the charger connected.
-- Restarting or logging out drops pending prompts. They appear as `lost` in `/prodoljay-list`.
+- **Hook:** `UserPromptSubmit` reads each message you submit and acts only on `/prodoljay`. It blocks that message, so it isn't sent to the model.
+- **Waiting:** a Node.js process, in the background for the same tab or inside the new tab or window.
+- **Staying awake:** `caffeinate` on macOS, `SetThreadExecutionState` through PowerShell on Windows. The computer must stay on and logged in.
+- **Terminal control:** `osascript` with Ghostty or Terminal.app, `cmd /c start` on Windows. Before typing into your tab, prodoljay checks that the same `claude` process is still in the foreground there.
+- **Storage:** job files, prompts and logs in `~/.claude/prodoljay/`.
 
 ## Privacy
 
-No data leaves your computer. See [PRIVACY.md](PRIVACY.md).
+No data is sent by the plugin. See [PRIVACY.md](PRIVACY.md).
 
 ## Support
 

@@ -1,8 +1,8 @@
 {
   "name": "prodoljay",
   "displayName": "Prodoljay",
-  "version": "0.4.3",
-  "description": "Schedule a Claude Code prompt to run later in a new terminal window. List and cancel scheduled prompts.",
+  "version": "0.5.0",
+  "description": "Send a prompt to Claude Code later: into the same Ghostty tab, or a new tab or window. List and cancel scheduled prompts.",
   "author": {
     "name": "nicknotknack"
   },

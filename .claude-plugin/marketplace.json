@@ -4,13 +4,13 @@
     "name": "nicknotknack"
   },
   "metadata": {
-    "description": "Schedule Claude Code prompts to run later."
+    "description": "Send prompts to Claude Code later."
   },
   "plugins": [
     {
       "name": "prodoljay",
       "source": "./",
-      "description": "Schedule a Claude Code prompt to run later in a new terminal window."
+      "description": "Send a prompt to Claude Code later: into the same Ghostty tab, or a new tab or window. List and cancel scheduled prompts."
     }
   ]
 }
