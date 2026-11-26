@@ -239,7 +239,8 @@ function clearInput(job) {
   inClaudeTerminal(job, ['repeat (item 4 of argv) as integer times', 'send key "u" modifiers "control" to t', 'end repeat'], String(job.clearPresses));
 }
 
-// "🟣 17:00 first 16 words of the prompt": names the tab and the session, so no title has to be generated.
+// "🟣 17:00 first 16 words of the prompt": the tab title while waiting. It is a plain terminal title,
+// not a name override, so once claude starts, title hooks (ghostty-tab-status) take the tab over.
 function jobTitle(job, prompt) {
   const at = new Date(job.runAt);
   const time = [at.getHours(), at.getMinutes()].map((n) => String(n).padStart(2, '0')).join(':');
@@ -266,7 +267,7 @@ function openInGhostty(job, line) {
       'set homeWindow to missing value',
       'repeat with w in windows',
       'repeat with candidate in tabs of w',
-      'if (id of terminals of candidate) contains (item 4 of argv) then',
+      'if (id of terminals of candidate) contains (item 3 of argv) then',
       'set homeWindow to contents of w',
       'set homeTab to contents of candidate',
       'end if',
@@ -276,14 +277,13 @@ function openInGhostty(job, line) {
       'set initial working directory of cfg to (item 1 of argv)',
       'set initial input of cfg to (item 2 of argv) & linefeed',
       ...create,
-      'set name override of newTab to (item 3 of argv)',
       'if homeWindow is not missing value then',
       'select tab homeTab',
       'activate window homeWindow',
       'end if',
       'end tell',
     ],
-    job.cwd, line, job.title, job.terminalId || '',
+    job.cwd, line, job.terminalId || '',
   );
 }
 
@@ -535,8 +535,8 @@ async function cmdRun(id) {
   const prompt = fs.readFileSync(path.join(jobDir(id), 'prompt.md'), 'utf8');
   process.chdir(job.cwd);
   keepAwake(process.pid);
-  // Hides the shell greeting and the launch command, and the cursor while waiting.
-  process.stdout.write(`${CLEAR_SCREEN}\x1b[?25l`);
+  // Sets the tab title, hides the shell greeting and the launch command, and the cursor while waiting.
+  process.stdout.write(`\x1b]2;${job.title.replace(/[\x00-\x1f\x7f]/g, '')}\x07${CLEAR_SCREEN}\x1b[?25l`);
   const interrupt = () => {
     process.stdout.write(SHOW_CURSOR);
     process.exit(130);
@@ -549,7 +549,6 @@ async function cmdRun(id) {
   const args = [...job.claude.args];
   if (job.bypassPermissions) args.push('--permission-mode', 'bypassPermissions');
   if (job.effort) args.push('--effort', job.effort);
-  args.push('--name', job.title);
   args.push(prompt);
   updateJob(id, { status: 'running', startedAt: new Date().toISOString() });
   const child = spawn(job.claude.command, args, { stdio: 'inherit' });
