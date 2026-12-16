@@ -77,6 +77,7 @@ The confirmation appears under Claude Code's yellow `UserPromptSubmit operation 
 
 - Keep the tab and Claude Code open.
 - Don't leave a dialog open there: Enter may answer it.
+- While waiting, the tab is titled `🟣 <run time> <first 16 words of the prompt>`. Your next message, or a tab-title plugin such as ghostty-tab-status, replaces the title.
 - After scheduling, wait for the input to clear before typing. Claude Code puts the blocked command back, and prodoljay removes it with `Ctrl+U`.
 - An unsent draft is set aside with `Ctrl+S` (prompt stash) and returns after the prompt is sent. If the prompt starts with `/`, press `Ctrl+S` to get the draft back.
 

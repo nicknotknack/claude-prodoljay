@@ -240,7 +240,9 @@ function clearInput(job) {
 }
 
 // "🟣 17:00 first 16 words of the prompt": the tab title while waiting. It is a plain terminal title,
-// not a name override, so once claude starts, title hooks (ghostty-tab-status) take the tab over.
+// not a name override, so title hooks (ghostty-tab-status) take the tab over on the next activity.
+const titleSequence = (title) => `\x1b]2;${title.replace(/[\x00-\x1f\x7f]/g, '')}\x07`;
+
 function jobTitle(job, prompt) {
   const at = new Date(job.runAt);
   const time = [at.getHours(), at.getMinutes()].map((n) => String(n).padStart(2, '0')).join(':');
@@ -480,6 +482,13 @@ async function cmdWait(id) {
     }
   }
   if (job.target !== 'same') return;
+  // Claude Code owns the tab, so the title goes straight to its tty. Written after the input is cleared,
+  // it lands after the title hooks of the blocked message. Any later activity replaces it.
+  try {
+    fs.writeFileSync(job.tty, titleSequence(job.title), { flag: 'r+' });
+  } catch (e) {
+    console.error(`${new Date().toISOString()} could not set the tab title: ${e.message}`);
+  }
   keepAwake(process.pid);
   console.log(`${new Date().toISOString()} waiting for ${job.runAt}`);
   if (!(await waitForRunTime(id, POLL_MS))) return console.log(`${new Date().toISOString()} job is ${loadJob(id).status}, exiting`);
@@ -540,7 +549,7 @@ async function cmdRun(id) {
   process.chdir(job.cwd);
   keepAwake(process.pid);
   // Sets the tab title, hides the shell greeting and the launch command, and the cursor while waiting.
-  process.stdout.write(`\x1b]2;${job.title.replace(/[\x00-\x1f\x7f]/g, '')}\x07${CLEAR_SCREEN}\x1b[?25l`);
+  process.stdout.write(`${titleSequence(job.title)}${CLEAR_SCREEN}\x1b[?25l`);
   const interrupt = () => {
     process.stdout.write(SHOW_CURSOR);
     process.exit(130);
