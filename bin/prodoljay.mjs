@@ -6,11 +6,12 @@
 //   cancel <id|all>
 //   wait <id>   internal: detached helper that clears the input; for the same tab it also waits and delivers
 //   run <id>    internal: waits inside a new tab or window, then runs claude there
+//   settle <tty> <terminal id> <claude pid>   internal: replaces the 🟠 title left by a blocked message
 //
 // By default the prompt is typed into the same Ghostty terminal it was scheduled from (macOS).
 // -t (new tab, Ghostty) and -w (new window) open the terminal right away, so nothing takes focus later,
 // and start a new claude session in it at the scheduled time.
-// Jobs live in ~/.claude/prodoljay/jobs/<id>/ (job.json, prompt.md, waiter.log).
+// Jobs live in ~/.claude/prodoljay/jobs/<id>/ (job.json, prompt.md, images/, waiter.log).
 // No dependencies; Node 18+.
 
 import { spawn, spawnSync } from 'node:child_process';
@@ -40,6 +41,8 @@ const jobFile = (id) => path.join(jobDir(id), 'job.json');
 function loadJob(id) {
   return JSON.parse(fs.readFileSync(jobFile(id), 'utf8'));
 }
+
+const readPrompt = (id) => fs.readFileSync(path.join(jobDir(id), 'prompt.md'), 'utf8');
 
 function saveJob(job) {
   const tmp = `${jobFile(job.id)}.tmp`;
@@ -243,10 +246,33 @@ function clearInput(job) {
 // not a name override, so title hooks (ghostty-tab-status) take the tab over on the next activity.
 const titleSequence = (title) => `\x1b]2;${title.replace(/[\x00-\x1f\x7f]/g, '')}\x07`;
 
+// Claude Code wraps pasted text in tags, which would only take up room in a short line.
+const oneLine = (prompt) => printable(prompt.replace(/<\/?pasted_content[^>]*>/g, ' ')).replace(/\s+/g, ' ').trim();
+
 function jobTitle(job, prompt) {
   const at = new Date(job.runAt);
   const time = [at.getHours(), at.getMinutes()].map((n) => String(n).padStart(2, '0')).join(':');
-  return `🟣 ${time} ${prompt.trim().split(/\s+/).slice(0, 16).join(' ')}`;
+  return `🟣 ${time} ${oneLine(prompt).split(' ').slice(0, 16).join(' ')}`;
+}
+
+// The 🟣 title of the next prompt waiting for this claude's own tab, if any. ghostty-tab-status picks the
+// same job from the job files, so both always show the same title.
+function waitingTitle(claudePid) {
+  return allJobs().find((j) => j.target === 'same' && j.claudePid === claudePid && effectiveStatus(j) === 'pending')?.title;
+}
+
+const terminalTitle = (terminalId) => osascript(['tell application "Ghostty" to return name of first terminal whose id is (item 1 of argv)'], terminalId);
+const writeTitle = (tty, title) => fs.writeFileSync(tty, titleSequence(title), { flag: 'r+' });
+
+// ghostty-tab-status marks the tab 🟠 as soon as a message is submitted, but a blocked message never
+// reaches Stop, which would turn it 🟢 again, or 🟣 if another prompt waits for this tab. The title is
+// checked a few times because the hooks of the blocked message may still be finishing.
+async function settleTitle({ tty, terminalId, claudePid }) {
+  for (let i = 0; i < 3; i++) {
+    if (i) await sleep(500);
+    const title = terminalTitle(terminalId);
+    if (title.startsWith('🟠')) return writeTitle(tty, waitingTitle(claudePid) || title.replace('🟠', '🟢'));
+  }
 }
 
 // Ghostty always selects what it creates, so the terminal the command came from is selected again.
@@ -307,16 +333,40 @@ function openTerminal(job) {
 
 // ---------- commands ----------
 
-function createJob(fields, prompt) {
+// The hook gets pasted images as files, in the order of their numbers, and only "[Image #N]" in the text.
+// Each one is copied into the job and its label becomes "[Image #N: @<copy>]", which Claude Code attaches
+// again on delivery. Returns the new text and the labels left without an image.
+function carryImages(id, prompt, attachments) {
+  const files = attachments.filter((a) => a.type === 'image' && a.file_path).map((a) => a.file_path);
+  const numbers = [...new Set([...prompt.matchAll(/\[Image #(\d+)\]/g)].map((m) => +m[1]))].sort((a, b) => a - b);
+  // A label typed by hand has no file, and then there is no telling which label is which.
+  const matched = files.length === numbers.length;
+  const dir = path.join(jobDir(id), 'images');
+  if (files.length) fs.mkdirSync(dir, { recursive: true });
+  const refs = files.map((file, i) => {
+    const copy = path.join(dir, `${matched ? numbers[i] : `extra-${i + 1}`}${path.extname(file)}`);
+    fs.copyFileSync(file, copy);
+    return /\s/.test(copy) ? `@"${copy}"` : `@${copy}`;
+  });
+  if (matched) {
+    return { text: prompt.replace(/\[Image #(\d+)\]/g, (_, n) => `[Image #${n}: ${refs[numbers.indexOf(+n)]}]`), count: files.length, missing: [] };
+  }
+  return { text: [prompt, ...refs.map((ref) => `[Image: ${ref}]`)].join('\n'), count: files.length, missing: files.length ? [] : numbers };
+}
+
+function createJob(fields, prompt, attachments) {
   const id = randomBytes(3).toString('hex');
   fs.mkdirSync(jobDir(id), { recursive: true });
-  fs.writeFileSync(path.join(jobDir(id), 'prompt.md'), prompt);
+  const images = carryImages(id, prompt, attachments);
+  fs.writeFileSync(path.join(jobDir(id), 'prompt.md'), images.text);
   const job = {
     id,
     status: 'pending',
     createdAt: new Date().toISOString(),
-    preview: prompt.replace(/\s+/g, ' ').slice(0, 80),
+    preview: oneLine(prompt).slice(0, 80),
     waiterPid: null,
+    images: images.count,
+    missingImages: images.missing,
     ...fields,
   };
   saveJob(job);
@@ -359,7 +409,7 @@ function parseTail(tail) {
   return { time: time.join(' '), flags };
 }
 
-function schedule({ prompt, tail }, sessionCwd, message) {
+function schedule({ prompt, tail }, { cwd: sessionCwd = process.cwd(), attachments = [] }, message) {
   if (!prompt || !tail) throw new Error(USAGE);
   const { time, flags } = parseTail(tail);
   const runAt = parseTime(time);
@@ -386,7 +436,7 @@ function schedule({ prompt, tail }, sessionCwd, message) {
 
   const clearPresses = Math.min(200, message.split('\n').length * 2 + Math.ceil(message.length / 40));
   const draft = { target, runAt: runAt.toISOString(), clearPresses, ...fields };
-  const job = createJob({ ...draft, title: jobTitle(draft, prompt) }, prompt);
+  const job = createJob({ ...draft, title: jobTitle(draft, prompt) }, prompt, attachments);
   if (target !== 'same') {
     try {
       openTerminal(job);
@@ -400,10 +450,16 @@ function schedule({ prompt, tail }, sessionCwd, message) {
   // Claude Code prints its own yellow "blocked by hook" line above this; our colors replace yellow
   // below it, so the confirmation looks like the waiting screen instead of an error.
   const color = (code, text) => `\x1b[${code}m${text}\x1b[0m`;
+  // The same tab has no waiting screen, so the whole text is shown here.
+  const text = target === 'same' ? printable(readPrompt(job.id)).split('\n') : [`${job.preview}${prompt.length > 80 ? '…' : ''}`];
+  const images = [];
+  if (job.images) images.push(color('38;5;246', `Images attached: ${job.images}`));
+  if (job.missingImages.length) images.push(color('1;38;5;202', `Images not attached: ${job.missingImages.map((n) => `#${n}`).join(', ')}`));
   return [
     color('1;38;5;141', `🟣 prodoljay → ${where}`),
     color('38;5;246', `Runs at ${fmtWhen(runAt)} (in ${fmtIn(runAt - Date.now())})`),
-    color('1', `${job.preview}${prompt.length > 80 ? '…' : ''}`),
+    ...text.map((line) => (line ? color('1', line) : '')),
+    ...images,
     color('38;5;246', `To cancel: /prodoljay-cancel ${job.id}`),
   ].join('\n');
 }
@@ -412,16 +468,20 @@ function schedule({ prompt, tail }, sessionCwd, message) {
 function cmdHook() {
   const input = JSON.parse(fs.readFileSync(0, 'utf8'));
   const text = String(input.prompt || '').trim();
-  // Notifications and other generated messages start with a tag.
-  const command = !text.startsWith('<') && splitCommand(text);
+  // Notifications and other generated messages start with a tag. So does a prompt that begins with pasted text.
+  const command = !/^<(?!pasted_content\b)/.test(text) && splitCommand(text);
   if (!command) return;
   let reason;
   let scheduled = false;
   try {
-    reason = schedule(command, input.cwd || process.cwd(), text);
+    reason = schedule(command, input, text);
     scheduled = true;
   } catch (e) {
     reason = `✗ prodoljay: nothing was scheduled. ${e.message}`;
+    try {
+      const { tty, terminalId, claudePid } = findClaudeTerminal();
+      spawn(process.execPath, [SCRIPT, 'settle', tty, terminalId, String(claudePid)], { detached: true, stdio: 'ignore' }).unref();
+    } catch {}
   }
   // After an error the original message stays visible, so it can be copied and fixed.
   console.log(JSON.stringify({ decision: 'block', reason, hookSpecificOutput: { hookEventName: 'UserPromptSubmit', suppressOriginalPrompt: scheduled } }));
@@ -453,6 +513,10 @@ function cmdCancel(target) {
       try {
         process.kill(j.waiterPid);
       } catch {}
+      // Cancelled from another tab, nothing else would replace the 🟣 title.
+      try {
+        if (terminalTitle(j.terminalId) === j.title) writeTitle(j.tty, waitingTitle(j.claudePid) || j.title.replace(/^🟣 \S+/, '🟢'));
+      } catch {}
     }
     console.log(`Cancelled ${j.id}  (${fmtWhen(new Date(j.runAt))}: ${j.preview})`);
   }
@@ -481,11 +545,15 @@ async function cmdWait(id) {
       console.error(`${new Date().toISOString()} could not clear the input: ${e.message}`);
     }
   }
-  if (job.target !== 'same') return;
+  if (job.target !== 'same') {
+    if (job.terminalId) await settleTitle(job);
+    return;
+  }
   // Claude Code owns the tab, so the title goes straight to its tty. Written after the input is cleared,
-  // it lands after the title hooks of the blocked message. Any later activity replaces it.
+  // it lands after the title hooks of the blocked message. Later activity replaces it, and
+  // ghostty-tab-status brings it back when claude is done.
   try {
-    fs.writeFileSync(job.tty, titleSequence(job.title), { flag: 'r+' });
+    writeTitle(job.tty, waitingTitle(job.claudePid) || job.title);
   } catch (e) {
     console.error(`${new Date().toISOString()} could not set the tab title: ${e.message}`);
   }
@@ -493,7 +561,7 @@ async function cmdWait(id) {
   console.log(`${new Date().toISOString()} waiting for ${job.runAt}`);
   if (!(await waitForRunTime(id, POLL_MS))) return console.log(`${new Date().toISOString()} job is ${loadJob(id).status}, exiting`);
   try {
-    sendToTerminal(job, fs.readFileSync(path.join(jobDir(id), 'prompt.md'), 'utf8'));
+    sendToTerminal(job, readPrompt(id));
     updateJob(id, { status: 'sent', sentAt: new Date().toISOString() });
     console.log(`${new Date().toISOString()} delivered`);
   } catch (e) {
@@ -502,42 +570,86 @@ async function cmdWait(id) {
   }
 }
 
-// Splits text into at most `max` lines no wider than `width`.
-function wrapText(text, width, max) {
-  const lines = [''];
-  for (const word of text.trim().split(/\s+/).flatMap((w) => w.match(new RegExp(`.{1,${width}}`, 'gu')))) {
-    const last = lines[lines.length - 1];
-    if (last && last.length + word.length + 1 > width) lines.push(word);
-    else lines[lines.length - 1] = last ? `${last} ${word}` : word;
+// Prompt text made safe to print: no control characters, tabs as spaces.
+const printable = (text) => text.replace(/\r\n?/g, '\n').replace(/\t/g, '  ').replace(/[\x00-\x09\x0b-\x1f\x7f-\x9f]/g, '');
+
+// Terminal cells taken by a string: emoji and CJK take two, combining marks none.
+const WIDE = /\p{Emoji_Presentation}|[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe6f\uff00-\uff60\uffe0-\uffe6]/u;
+const ZERO = /[\p{M}\u200b-\u200d\ufe0f]/u;
+const cells = (s) => [...s].reduce((n, ch) => n + (ZERO.test(ch) ? 0 : WIDE.test(ch) ? 2 : 1), 0);
+
+// Wraps text to `width` cells, keeping its own line breaks and indentation.
+function wrapText(text, width) {
+  const lines = [];
+  for (const source of printable(text).split('\n')) {
+    let line = '';
+    let used = 0;
+    for (const word of source.match(/\s*\S+/g) || []) {
+      const size = cells(word);
+      if (used + size <= width) {
+        line += word;
+        used += size;
+        continue;
+      }
+      const fresh = !used;
+      if (used) lines.push(line);
+      line = '';
+      used = 0;
+      for (const ch of fresh ? word : word.trimStart()) {
+        const w = cells(ch);
+        if (used + w > width) {
+          lines.push(line);
+          line = '';
+          used = 0;
+        }
+        line += ch;
+        used += w;
+      }
+    }
+    lines.push(line);
   }
-  return lines.length > max ? [...lines.slice(0, max - 1), `${lines[max - 1].slice(0, width - 1)}…`] : lines;
+  return lines;
 }
 
-// The waiting screen, centered. It is redrawn every second, so it also follows window resizes.
-function drawCountdown(job, prompt, left) {
-  const cols = process.stdout.columns || 80;
-  const rows = process.stdout.rows || 24;
-  const total = Math.ceil(left / 1000);
-  const timer = [total / 3600, (total / 60) % 60, total % 60].map((n) => String(Math.floor(n)).padStart(2, '0')).join(':');
-  const bold = (t) => [t, '1'];
-  const dim = (t) => [t, '2'];
-  const block = [
-    bold('🟣 prodoljay'),
-    [''],
-    dim(`Runs at ${fmtWhen(new Date(job.runAt))}`),
-    dim(`Starts in ${timer}`),
-    [''],
-    ...wrapText(prompt, Math.max(20, Math.min(cols - 8, 72)), Math.max(1, Math.min(6, rows - 10))).map(bold),
-    [''],
-    dim(`To cancel: /prodoljay-cancel ${job.id}`),
-    ['Keep this tab open', '1;38;5;202'], // orange-red: closing it drops the prompt
-  ].map(([text, style]) => {
-    const pad = ' '.repeat(Math.max(0, Math.floor((cols - text.length) / 2)));
-    return style ? `${pad}\x1b[${style}m${text}\x1b[0m` : `${pad}${text}`;
-  });
-  const top = Array(Math.max(0, Math.floor((rows - block.length) / 2))).fill('');
-  // Cursor home, then each line is cleared as it is rewritten, which avoids flicker.
-  process.stdout.write(`\x1b[H${[...top, ...block].map((l) => `\x1b[2K${l}`).join('\n')}\x1b[J`);
+// The waiting screen with the whole prompt. If everything fits, it is centered. Otherwise the prompt is
+// printed once, so the terminal's own scrolling reaches all of it, and only the lines below it are redrawn.
+function waitingScreen(prompt) {
+  let size = '';
+  let text = [];
+  return (job, left) => {
+    const cols = process.stdout.columns || 80;
+    const rows = process.stdout.rows || 24;
+    const resized = size !== `${cols}x${rows}`;
+    if (resized) {
+      size = `${cols}x${rows}`;
+      text = wrapText(prompt, Math.max(10, Math.min(cols - 8, 72)));
+    }
+    const pad = (width) => ' '.repeat(Math.max(0, Math.floor((cols - width) / 2)));
+    const center = (t, style) => {
+      const cut = t.slice(0, cols - 1);
+      return `${pad(cells(cut))}\x1b[${style}m${cut}\x1b[0m`;
+    };
+    const total = Math.ceil(left / 1000);
+    const timer = [total / 3600, (total / 60) % 60, total % 60].map((n) => String(Math.floor(n)).padStart(2, '0')).join(':');
+    const header = center('🟣 prodoljay', '1');
+    const times = [center(`Runs at ${fmtWhen(new Date(job.runAt))}`, '2'), center(`Starts in ${timer}`, '2')];
+    const textPad = pad(text.reduce((max, l) => Math.max(max, cells(l)), 0));
+    const body = () => text.map((l) => `${textPad}\x1b[1m${l}\x1b[0m`);
+    const notes = [
+      center(`To cancel: /prodoljay-cancel ${job.id}`, '2'),
+      center('Keep this tab open', '1;38;5;202'), // orange-red: closing it drops the prompt
+    ];
+    if (text.length + 8 <= rows) {
+      const block = [header, '', ...times, '', ...body(), '', ...notes];
+      const top = Array(Math.floor((rows - block.length) / 2)).fill('');
+      // Cursor home, then each line is cleared as it is rewritten, which avoids flicker.
+      process.stdout.write(`${resized ? CLEAR_SCREEN : ''}\x1b[H${[...top, ...block].map((l) => `\x1b[2K${l}`).join('\n')}\x1b[J`);
+      return;
+    }
+    const footer = ['', center(`↑ Scroll up for the full prompt (${text.length} lines)`, '38;5;141'), ...times, ...notes].slice(-rows);
+    const start = resized ? `${CLEAR_SCREEN}${[header, '', ...body(), ''].join('\n')}` : `\r${footer.length > 1 ? `\x1b[${footer.length - 1}A` : ''}`;
+    process.stdout.write(start + footer.map((l) => `\x1b[2K${l}`).join('\n'));
+  };
 }
 
 const CLEAR_SCREEN = '\x1b[2J\x1b[3J\x1b[H';
@@ -545,7 +657,7 @@ const SHOW_CURSOR = '\x1b[?25h';
 
 async function cmdRun(id) {
   const job = updateJob(id, { waiterPid: process.pid });
-  const prompt = fs.readFileSync(path.join(jobDir(id), 'prompt.md'), 'utf8');
+  const prompt = readPrompt(id);
   process.chdir(job.cwd);
   keepAwake(process.pid);
   // Sets the tab title, hides the shell greeting and the launch command, and the cursor while waiting.
@@ -555,7 +667,7 @@ async function cmdRun(id) {
     process.exit(130);
   };
   process.once('SIGINT', interrupt);
-  const due = await waitForRunTime(id, 1000, (j, left) => drawCountdown(j, prompt, left));
+  const due = await waitForRunTime(id, 1000, waitingScreen(prompt));
   process.off('SIGINT', interrupt);
   process.stdout.write(`${CLEAR_SCREEN}${SHOW_CURSOR}`);
   if (!due) {
@@ -571,7 +683,7 @@ async function cmdRun(id) {
   const args = [...job.claude.args];
   if (job.bypassPermissions) args.push('--permission-mode', 'bypassPermissions');
   if (job.effort) args.push('--effort', job.effort);
-  args.push(prompt);
+  args.push('--', prompt); // a prompt may start with a dash
   updateJob(id, { status: 'running', startedAt: new Date().toISOString() });
   const child = spawn(job.claude.command, args, { stdio: 'inherit' });
   child.on('error', (e) => {
@@ -587,7 +699,7 @@ async function cmdRun(id) {
 
 // ---------- main ----------
 
-const [command, arg] = process.argv.slice(2);
+const [command, arg, arg2, arg3] = process.argv.slice(2);
 switch (command) {
   case 'hook':
     cmdHook();
@@ -600,6 +712,9 @@ switch (command) {
     break;
   case 'wait':
     await cmdWait(arg);
+    break;
+  case 'settle':
+    await settleTitle({ tty: arg, terminalId: arg2, claudePid: Number(arg3) });
     break;
   case 'run':
     await cmdRun(arg);

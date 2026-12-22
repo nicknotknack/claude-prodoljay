@@ -69,15 +69,19 @@ build the frontend from SPEC.md /prodoljay 00:15 -t --effort xhigh
 update dependencies /prodoljay +2h -w --dir ~/code/api
 ```
 
+### Pasted text and images
+
+Both are carried over, to the same tab as well as a new tab or window. Pasted text is sent in full. Pasted images are copied when you schedule, and `[Image #1]` becomes `[Image #1: @<path to the copy>]`, which Claude Code attaches again. The confirmation says how many images were attached, and warns about any that weren't.
+
 ### Same tab
 
 The prompt uses the session's current permission mode and effort. Ghostty isn't brought to the front.
 
-The confirmation appears under Claude Code's yellow `UserPromptSubmit operation blocked by hook` line. That line is expected: it means the message was kept away from the model. The confirmation doesn't count down; `/prodoljay-list` shows the time left.
+The confirmation appears under Claude Code's yellow `UserPromptSubmit operation blocked by hook` line. That line is expected: it means the message was kept away from the model. It shows the full prompt, so you can check that nothing is missing. The confirmation doesn't count down; `/prodoljay-list` shows the time left.
 
 - Keep the tab and Claude Code open.
 - Don't leave a dialog open there: Enter may answer it.
-- While waiting, the tab is titled `🟣 <run time> <first 16 words of the prompt>`. Your next message, or a tab-title plugin such as ghostty-tab-status, replaces the title.
+- While waiting, the tab is titled `🟣 <run time> <first 16 words of the prompt>`. If you keep working there, [ghostty-tab-status](https://github.com/nicknotknack/claude-tab-status-for-ghosty) 0.4.0+ shows its own status and returns to 🟣 when claude is done; without it, the title stays replaced.
 - After scheduling, wait for the input to clear before typing. Claude Code puts the blocked command back, and prodoljay removes it with `Ctrl+U`.
 - An unsent draft is set aside with `Ctrl+S` (prompt stash) and returns after the prompt is sent. If the prompt starts with `/`, press `Ctrl+S` to get the draft back.
 
@@ -91,9 +95,10 @@ These shortcuts are Claude Code's defaults. If you remapped them, sending to the
 
 ### New tab or window
 
-It opens as soon as you schedule, so nothing has to open at the run time. In Ghostty you are returned to the tab you were in. The new one shows a countdown and the prompt, then starts `claude`.
+It opens as soon as you schedule, so nothing has to open at the run time. In Ghostty you are returned to the tab you were in. The new one shows a countdown and the full prompt (scroll up if it is longer than the screen), then starts `claude`.
 
 - Keep it open: closing it drops the prompt.
+- The tab you scheduled from goes back to 🟢 if ghostty-tab-status marked it 🟠, or to 🟣 if another prompt is waiting for that tab.
 - In Ghostty, `/prodoljay-cancel` closes it. Cancelling a same-tab prompt never closes anything.
 - While waiting, the tab is titled `🟣 <run time> <first 16 words of the prompt>`. Once claude starts, the title is left to claude or to tab-title plugins such as ghostty-tab-status.
 
@@ -114,7 +119,7 @@ All logic is in [`bin/prodoljay.mjs`](bin/prodoljay.mjs), a single Node.js file 
 - **Waiting:** a Node.js process, in the background for the same tab or inside the new tab or window.
 - **Staying awake:** `caffeinate` on macOS, `SetThreadExecutionState` through PowerShell on Windows. The computer must stay on and logged in.
 - **Terminal control:** `osascript` with Ghostty or Terminal.app, `cmd /c start` on Windows. Before typing into your tab, prodoljay checks that the same `claude` process is still in the foreground there.
-- **Storage:** job files, prompts and logs in `~/.claude/prodoljay/`.
+- **Storage:** job files, prompts, copies of pasted images and logs in `~/.claude/prodoljay/`.
 
 ## Privacy
 
