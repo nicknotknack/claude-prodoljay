@@ -2,6 +2,7 @@
 // prodoljay — send a prompt to Claude Code later.
 //
 //   hook          UserPromptSubmit: schedules "<prompt> /prodoljay <time> [flags]" without calling the model
+//   schedule <time> [flags]   the same for the model or a script: the prompt comes from stdin
 //   list [--all]
 //   cancel <id|all>
 //   wait <id>   internal: detached helper that clears the input; for the same tab it also waits and delivers
@@ -409,6 +410,7 @@ function parseTail(tail) {
   return { time: time.join(' '), flags };
 }
 
+// `message` is the blocked message to clear from the input; without it the input is left alone.
 function schedule({ prompt, tail }, { cwd: sessionCwd = process.cwd(), attachments = [] }, message) {
   if (!prompt || !tail) throw new Error(USAGE);
   const { time, flags } = parseTail(tail);
@@ -434,7 +436,7 @@ function schedule({ prompt, tail }, { cwd: sessionCwd = process.cwd(), attachmen
     fields = { ...origin, cwd, ghostty, effort: flags['--effort'] || null, bypassPermissions: !flags['--safe'], claude: findClaude() };
   }
 
-  const clearPresses = Math.min(200, message.split('\n').length * 2 + Math.ceil(message.length / 40));
+  const clearPresses = message ? Math.min(200, message.split('\n').length * 2 + Math.ceil(message.length / 40)) : 0;
   const draft = { target, runAt: runAt.toISOString(), clearPresses, ...fields };
   const job = createJob({ ...draft, title: jobTitle(draft, prompt) }, prompt, attachments);
   if (target !== 'same') {
@@ -467,7 +469,8 @@ function schedule({ prompt, tail }, { cwd: sessionCwd = process.cwd(), attachmen
 // Blocking the message keeps it away from the model, so scheduling works with no usage limit left.
 function cmdHook() {
   const input = JSON.parse(fs.readFileSync(0, 'utf8'));
-  const text = String(input.prompt || '').trim();
+  // A message pasted as a whole, command included, arrives inside one pair of tags.
+  const text = String(input.prompt || '').trim().replace(/^<pasted_content\b[^>]*>((?:(?!<\/?pasted_content\b)[\s\S])*)<\/pasted_content[^>]*>$/, '$1').trim();
   // Notifications and other generated messages start with a tag. So does a prompt that begins with pasted text.
   const command = !/^<(?!pasted_content\b)/.test(text) && splitCommand(text);
   if (!command) return;
@@ -485,6 +488,17 @@ function cmdHook() {
   }
   // After an error the original message stays visible, so it can be copied and fixed.
   console.log(JSON.stringify({ decision: 'block', reason, hookSpecificOutput: { hookEventName: 'UserPromptSubmit', suppressOriginalPrompt: scheduled } }));
+}
+
+// Nothing was typed into the input here, so there is no message to block or clear.
+function cmdSchedule(args) {
+  const prompt = fs.readFileSync(0, 'utf8').trim();
+  const tail = args.map((a) => (/\s/.test(a) ? `"${a}"` : a)).join(' ');
+  try {
+    console.log(schedule({ prompt, tail }, {}).replace(/\x1b\[[\d;]*m/g, ''));
+  } catch (e) {
+    fail(`nothing was scheduled. ${e.message}`);
+  }
 }
 
 function cmdList(showAll) {
@@ -537,7 +551,7 @@ async function waitForRunTime(id, pollMs, onTick) {
 
 async function cmdWait(id) {
   const job = loadJob(id);
-  if (job.terminalId) {
+  if (job.terminalId && job.clearPresses) {
     // No explicit delay: starting this process and osascript gives Claude Code time to restore the blocked message.
     try {
       clearInput(job);
@@ -546,7 +560,7 @@ async function cmdWait(id) {
     }
   }
   if (job.target !== 'same') {
-    if (job.terminalId) await settleTitle(job);
+    if (job.terminalId && job.clearPresses) await settleTitle(job);
     return;
   }
   // Claude Code owns the tab, so the title goes straight to its tty. Written after the input is cleared,
@@ -704,6 +718,9 @@ switch (command) {
   case 'hook':
     cmdHook();
     break;
+  case 'schedule':
+    cmdSchedule(process.argv.slice(3));
+    break;
   case 'list':
     cmdList(arg === '--all');
     break;
@@ -720,6 +737,6 @@ switch (command) {
     await cmdRun(arg);
     break;
   default:
-    console.log('usage: prodoljay.mjs hook | list [--all] | cancel <id|all>');
+    console.log('usage: prodoljay.mjs hook | schedule <time> [flags] | list [--all] | cancel <id|all>');
     process.exit(command ? 1 : 0);
 }

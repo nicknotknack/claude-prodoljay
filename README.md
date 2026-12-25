@@ -50,6 +50,8 @@ Put the command **after** your prompt.
 | `/prodoljay-list` | Shows prompts still waiting to run (`--all`: history too) |
 | `/prodoljay-cancel <id \| all>` | Cancels scheduled prompts |
 
+You can also ask Claude in your own words: "send this to a new tab at 17:00". Claude then schedules it itself, which does use tokens.
+
 **Time:** `00:15`, `12:15 AM`, `7pm`, `2026-10-22 09:00`, `+2h`, `+1h30m`, `+20s`. A clock time that has already passed today means tomorrow.
 
 **Options for `-t` and `-w`:**
